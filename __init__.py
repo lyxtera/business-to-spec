@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 from . import schemas, tools
 
 
@@ -50,9 +48,4 @@ def register(ctx):
         args_hint="start|quick|spec|collect|audit|refresh|field-plan|help",
     )
 
-    skills_dir = Path(__file__).parent / "skills"
-    if skills_dir.is_dir():
-        for child in sorted(skills_dir.iterdir()):
-            skill_md = child / "SKILL.md"
-            if child.is_dir() and skill_md.exists():
-                ctx.register_skill(child.name, skill_md)
+
