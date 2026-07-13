@@ -1,0 +1,39 @@
+name: business-to-spec
+version: 0.1.0
+description: Reverse-engineer physical businesses into non-infringing operating specs.
+author: local
+provides_tools:
+  - b2s_init_project
+  - b2s_add_evidence
+  - b2s_import_web_snapshot
+  - b2s_extract_menu
+  - b2s_mine_reviews
+  - b2s_build_competitor_matrix
+  - b2s_build_offer_map
+  - b2s_build_service_blueprint
+  - b2s_estimate_unit_economics
+  - b2s_generate_spec
+  - b2s_validate_claims
+  - b2s_export_project
+provides_hooks:
+  - pre_llm_call
+  - post_tool_call
+optional_env:
+  - name: BUSINESS_TO_SPEC_DATA_DIR
+    description: Override the project data directory for business-to-spec projects
+    secret: false
+  - name: FIRECRAWL_API_KEY
+    description: Optional Firecrawl adapter for fetching/parsing web pages into evidence
+    secret: true
+  - name: APIFY_TOKEN
+    description: Optional Apify adapter for fetching/parsing site content
+    secret: true
+  - name: SERPAPI_KEY
+    description: Optional SerpAPI adapter for search/local discovery
+    secret: true
+  - name: GOOGLE_PLACES_API_KEY
+    description: Optional Google Places adapter for structured local business data
+    secret: true
+  - name: YELP_API_KEY
+    description: Optional Yelp Fusion adapter for local business discovery/reviews
+    secret: true

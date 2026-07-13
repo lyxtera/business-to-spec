@@ -1,0 +1,8 @@
+{
+  "name": "Example Breakfast Cafe",
+  "business_type": "breakfast-cafe",
+  "reference_location": "Seminyak, Bali",
+  "target_location": "Canggu, Bali",
+  "service_modes": ["dine_in", "takeaway"],
+  "customer_occasions": ["weekday breakfast", "weekend brunch", "remote work coffee"]
+}

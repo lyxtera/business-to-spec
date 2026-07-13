@@ -1,0 +1,53 @@
+{
+  "cafe": {
+    "currency": "IDR",
+    "average_ticket_range": [90000, 160000],
+    "daily_orders_range": [80, 220],
+    "food_cost_pct_range": [0.28, 0.38],
+    "beverage_cost_pct_range": [0.15, 0.25],
+    "labor_cost_pct_range": [0.22, 0.35],
+    "rent_monthly_range": [15000000, 45000000],
+    "other_fixed_monthly_range": [5000000, 15000000],
+    "seat_count_range": [25, 60],
+    "square_feet_range": [800, 2000],
+    "seat_turns_by_daypart": {
+      "weekday_breakfast": [1.5, 3.0],
+      "weekend_brunch": [2.5, 5.0]
+    }
+  },
+  "restaurant": {
+    "currency": "IDR",
+    "average_ticket_range": [150000, 350000],
+    "daily_orders_range": [60, 180],
+    "food_cost_pct_range": [0.30, 0.40],
+    "beverage_cost_pct_range": [0.18, 0.28],
+    "labor_cost_pct_range": [0.25, 0.38],
+    "rent_monthly_range": [20000000, 60000000],
+    "other_fixed_monthly_range": [8000000, 20000000],
+    "seat_count_range": [40, 120],
+    "square_feet_range": [1500, 4000]
+  },
+  "retail": {
+    "currency": "IDR",
+    "average_ticket_range": [75000, 250000],
+    "daily_orders_range": [30, 150],
+    "gross_margin_range": [0.35, 0.55],
+    "labor_cost_pct_range": [0.15, 0.25],
+    "rent_monthly_range": [10000000, 40000000],
+    "other_fixed_monthly_range": [3000000, 12000000],
+    "square_feet_range": [500, 2500],
+    "basket_size_range": [1.5, 3.5],
+    "inventory_turns_range": [4, 8]
+  },
+  "local_service": {
+    "currency": "IDR",
+    "average_ticket_range": [200000, 800000],
+    "jobs_per_week_range": [15, 60],
+    "gross_margin_range": [0.45, 0.65],
+    "labor_cost_pct_range": [0.35, 0.55],
+    "rent_monthly_range": [5000000, 20000000],
+    "other_fixed_monthly_range": [2000000, 8000000],
+    "service_area_radius_km_range": [5, 20],
+    "avg_travel_time_minutes_range": [10, 35]
+  }
+}

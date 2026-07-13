@@ -1,0 +1,28 @@
+{
+  "cafe": [
+    "Business registration",
+    "Food service license",
+    "Health inspection readiness",
+    "Fire safety certificate",
+    "Signage permit"
+  ],
+  "restaurant": [
+    "Business registration",
+    "Food service license",
+    "Liquor license (if applicable)",
+    "Grease trap compliance",
+    "Occupancy certificate"
+  ],
+  "retail": [
+    "Business registration",
+    "Trade license",
+    "Signage permit",
+    "Fire safety certificate"
+  ],
+  "local_service": [
+    "Business registration",
+    "Professional license (if applicable)",
+    "Insurance",
+    "Vehicle/commercial permits (if applicable)"
+  ]
+}

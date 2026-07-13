@@ -1,0 +1,22 @@
+{
+  "cafe": {
+    "front_of_house": ["POS terminal", "display case", "seating zone", "queue signage"],
+    "back_of_house": ["espresso machine", "grinders", "batch brewer", "refrigeration", "hot line", "dishwasher"],
+    "staffing_roles": ["barista", "line cook", "cashier/server", "prep cook", "shift lead", "manager"]
+  },
+  "restaurant": {
+    "front_of_house": ["POS", "reservation stand", "dining room", "bar"],
+    "back_of_house": ["range", "oven", "walk-in cooler", "prep tables", "dish pit"],
+    "staffing_roles": ["host", "server", "bartender", "line cook", "sous chef", "manager"]
+  },
+  "retail": {
+    "front_of_house": ["POS", "display fixtures", "fitting area", "window display"],
+    "back_of_house": ["stockroom", "security tags", "packing station"],
+    "staffing_roles": ["store associate", "visual merchandiser", "store manager"]
+  },
+  "local_service": {
+    "front_of_house": ["booking page", "reception", "service bay"],
+    "back_of_house": ["dispatch system", "tool storage", "vehicle/equipment"],
+    "staffing_roles": ["technician", "dispatcher", "customer support", "owner-operator"]
+  }
+}

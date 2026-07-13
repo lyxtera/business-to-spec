@@ -1,0 +1,30 @@
+[
+  {
+    "source": "Google Maps",
+    "rating": 5,
+    "date": "2026-06-01",
+    "text": "Best flat white in Seminyak! Friendly staff and cozy ambience for remote work with wifi.",
+    "url": "https://maps.example/review/1"
+  },
+  {
+    "source": "Google Maps",
+    "rating": 3,
+    "date": "2026-06-10",
+    "text": "Great avocado toast but the queue was slow on Saturday brunch. Seating was full.",
+    "url": "https://maps.example/review/2"
+  },
+  {
+    "source": "TripAdvisor",
+    "rating": 4,
+    "date": "2026-06-15",
+    "text": "Tourist brunch spot with excellent eggs benedict. A bit expensive but worth it.",
+    "url": "https://tripadvisor.example/review/3"
+  },
+  {
+    "source": "Google Maps",
+    "rating": 2,
+    "date": "2026-06-20",
+    "text": "Disappointing wait time during morning rush. Coffee was cold when it arrived.",
+    "url": "https://maps.example/review/4"
+  }
+]

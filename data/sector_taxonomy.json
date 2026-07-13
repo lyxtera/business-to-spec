@@ -1,0 +1,18 @@
+{
+  "cafe": {
+    "aliases": ["breakfast-cafe", "coffee-shop", "cafe"],
+    "dayparts": ["weekday breakfast", "weekend brunch", "remote work", "grab-and-go"]
+  },
+  "restaurant": {
+    "aliases": ["restaurant", "qsr", "fast-casual", "bakery", "bar"],
+    "service_models": ["dine_in", "takeaway", "delivery", "reservation"]
+  },
+  "retail": {
+    "aliases": ["retail", "storefront", "boutique"],
+    "focus": ["merchandising", "inventory turns", "footfall"]
+  },
+  "local_service": {
+    "aliases": ["local-service", "service-business", "wellness", "fitness", "service", "services"],
+    "focus": ["booking", "dispatch", "service-area"]
+  }
+}

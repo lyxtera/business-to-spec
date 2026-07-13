@@ -1,0 +1,6 @@
+{
+  "cafe": ["dine_in", "takeaway", "delivery"],
+  "restaurant": ["dine_in", "takeaway", "delivery", "reservation"],
+  "retail": ["walk_in", "click_and_collect"],
+  "local_service": ["appointment", "dispatch", "walk_in"]
+}
