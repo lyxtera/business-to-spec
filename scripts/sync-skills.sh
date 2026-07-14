@@ -12,6 +12,7 @@ SKILL_NAMES=(
   business-to-spec
   b2s-cafe
   b2s-evidence-audit
+  b2s-fdd-grade-spec
   b2s-field-validation
   b2s-local-service
   b2s-refresh-monitor

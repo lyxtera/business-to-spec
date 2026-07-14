@@ -4,8 +4,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..models import Confidence
-from ..storage import analysis_dir, write_text
+from ..models import (
+    ASSUMPTION,
+    Confidence,
+    INFERRED_WEAK,
+    LOCAL_REQUIRED,
+    SOPItem,
+)
+from ..storage import analysis_dir, write_json, write_text
 from .sector import detect_sector
 
 CAFE_STAGES = [
@@ -141,3 +147,99 @@ def build_service_blueprint(
 
     write_text(analysis_dir(project_id) / "service_blueprint.md", "\n".join(md))
     return blueprint
+
+
+# ---------------------------------------------------------------------------
+# FDD-grade SOP bundle
+# ---------------------------------------------------------------------------
+
+
+# Generic SOP outlines per operations-manual coverage area. Steps are generic,
+# independently implementable actions; proprietary recipe steps and private
+# checklists are NOT reproduced. Any detail needing local confirmation is
+# flagged LOCAL_REQUIRED.
+_SOP_OUTLINES: list[dict[str, Any]] = [
+    {"area": "opening", "title": "Opening procedure", "frequency": "daily",
+     "owner_role": "shift_lead", "label": INFERRED_WEAK.value,
+     "steps": ["Unlock and disable alarm", "Lights and HVAC on", "Prep station start",
+               "Station setup and calibration", "Open cash drawer / POS float"]},
+    {"area": "prep", "title": "Prep / mise en place", "frequency": "daily",
+     "owner_role": "prep_cook", "label": INFERRED_WEAK.value,
+     "steps": ["Pull par-level items", "Batch prep to standard ratios", "Label and date",
+               "Rotate stock FIFO", "Stage for service"]},
+    {"area": "production", "title": "Production / order assembly", "frequency": "as_needed",
+     "owner_role": "line_cook", "label": INFERRED_WEAK.value,
+     "steps": ["Receive ticket / order", "Assemble to spec", "Quality check",
+               "Plate or package", "Hand off to service"]},
+    {"area": "service", "title": "Service / customer recovery", "frequency": "as_needed",
+     "owner_role": "barista", "label": INFERRED_WEAK.value,
+     "steps": ["Greet customer", "Take order", "Take payment", "Deliver handoff",
+               "Recover from complaints per policy"]},
+    {"area": "cleaning", "title": "Cleaning / sanitation", "frequency": "as_needed",
+     "owner_role": "utility", "label": INFERRED_WEAK.value,
+     "steps": ["Continuous clean during service", "Deep clean on schedule",
+               "Sanitization logs", "Waste removal"]},
+    {"area": "inventory", "title": "Inventory receiving & counting", "frequency": "as_needed",
+     "owner_role": "prep_cook", "label": LOCAL_REQUIRED.value,
+     "steps": ["Receive and check against PO", "Store to temp zones", "Par check",
+               "Count and log", "Record waste"]},
+    {"area": "ordering", "title": "Ordering / reorder", "frequency": "as_needed",
+     "owner_role": "manager", "label": LOCAL_REQUIRED.value,
+     "steps": ["Check par levels", "Contact approved supplier", "Raise PO",
+               "Manager approval", "Schedule delivery"]},
+    {"area": "training", "title": "Training & onboarding", "frequency": "as_needed",
+     "owner_role": "manager", "label": ASSUMPTION.value,
+     "steps": ["Role checklist onboarding", "Shadow shifts", "Sign-off per station",
+               "Refresher cadence"]},
+    {"area": "incident", "title": "Incident response", "frequency": "as_needed",
+     "owner_role": "manager", "label": ASSUMPTION.value,
+     "steps": ["Assess (injury/fire/outage/PR/food-safety)", "Contain and escalate",
+               "Log incident", "Notify authorities if required", "Debrief"]},
+    {"area": "cash_pos", "title": "Cash / POS closeout", "frequency": "daily",
+     "owner_role": "shift_lead", "label": INFERRED_WEAK.value,
+     "steps": ["Reconcile tenders", "Apply discounts/refunds per policy", "Closeout report",
+               "Deposit", "Manager review"]},
+    {"area": "closing", "title": "Closing procedure", "frequency": "daily",
+     "owner_role": "shift_lead", "label": INFERRED_WEAK.value,
+     "steps": ["Breakdown stations", "Final clean", "Secure equipment", "Lock and arm alarm",
+               "Handover notes"]},
+]
+
+
+def build_service_blueprint_sops(
+    project_id: str, *, business_type: str = "breakfast-cafe"
+) -> list[SOPItem]:
+    """FDD-grade SOP bundle builder.
+
+    Emits a list[SOPItem] covering opening, prep, production, service,
+    cleaning, inventory, ordering, training, incident, cash/POS, and closing.
+    Steps are generic and non-infringing; every item carries an EvidenceLabel.
+    """
+    sector = detect_sector(business_type)
+    items: list[SOPItem] = []
+    for idx, outline in enumerate(_SOP_OUTLINES):
+        items.append(
+            SOPItem(
+                sop_id=f"sop_{idx + 1:02d}",
+                area=outline["area"],
+                title=f"[{sector.title()}] {outline['title']}",
+                steps=list(outline["steps"]),
+                frequency=outline["frequency"],
+                owner_role=outline["owner_role"],
+                evidence_label=outline["label"],
+                source_ref=f"operations_manual_coverage.md#{outline['area']}",
+            )
+        )
+
+    payload = {"sector": sector, "sops": [i.to_dict() for i in items]}
+    write_json(analysis_dir(project_id) / "service_blueprint_sops_fdd.json", payload)
+
+    md = ["# FDD-Grade SOP Bundle", "", f"Sector: {sector}", ""]
+    for i in items:
+        md.append(f"## {i.title} ({i.evidence_label})")
+        md.append(f"- Area: {i.area} | Frequency: {i.frequency} | Owner: {i.owner_role}")
+        for step in i.steps:
+            md.append(f"  - {step}")
+        md.append("")
+    write_text(analysis_dir(project_id) / "service_blueprint_sops_fdd.md", "\n".join(md))
+    return items

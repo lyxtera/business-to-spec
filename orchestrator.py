@@ -102,6 +102,17 @@ def loop_steps(depth: str) -> list[str]:
             "field validation checklist",
             "opening roadmap",
         ]
+    if depth == "fdd_grade":
+        return [
+            "standard loop",
+            "b2s_build_service_blueprint (frontstage + backstage)",
+            "FDD-grade models: startup cost (low/base/high), site criteria, operating stack, SOPs, unit-economics scenarios",
+            "b2s_field-plan (unknowns + field-validation work order)",
+            "opening roadmap (9 phases)",
+            "risk register + implementation work orders",
+            "appendices (evidence index, assumption register, cost register, vendor quotes, role cards, checklists, menu-engineering table)",
+            "b2s_gap_check_fdd_grade (must pass strict mode)",
+        ]
     return [
         "b2s_init_project",
         "collect website/menu/maps/reviews/social/competitors",

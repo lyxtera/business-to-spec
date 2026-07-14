@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 import unittest
+from pathlib import Path
 
 from _plugin_loader import load_plugin
 
@@ -54,7 +55,7 @@ class TestPluginRegistration(unittest.TestCase):
             os.environ["BUSINESS_TO_SPEC_DATA_DIR"] = self._prev
         self._tmpdir.cleanup()
 
-    def test_registers_twelve_tools(self):
+    def test_registers_fdd_tools(self):
         names = {t["name"] for t in self.ctx.tools}
         expected = {
             "b2s_init_project",
@@ -69,6 +70,12 @@ class TestPluginRegistration(unittest.TestCase):
             "b2s_generate_spec",
             "b2s_validate_claims",
             "b2s_export_project",
+            "b2s_generate_fdd_grade_spec",
+            "b2s_gap_check_fdd_grade",
+            "b2s_generate_opening_playbook",
+            "b2s_build_fdd_models",
+            "b2s_estimate_unit_economics_fdd",
+            "b2s_build_fdd_guardrails",
         }
         self.assertEqual(names, expected)
 
@@ -96,12 +103,16 @@ class TestPluginRegistration(unittest.TestCase):
         add_data = json.loads(add_result)
         self.assertTrue(add_data["success"])
 
-    def test_registers_eight_skills(self):
-        self.assertEqual(len(self.ctx.skills), 8)
+    def test_registers_nine_skills(self):
+        self.assertEqual(len(self.ctx.skills), 9)
         names = {s["name"] for s in self.ctx.skills}
         self.assertIn("business-to-spec", names)
         self.assertIn("b2s-cafe", names)
+        self.assertIn("b2s-fdd-grade-spec", names)
         self.assertIn("b2s-refresh-monitor", names)
+        # Every registered skill must point at a real SKILL.md file.
+        for skill in self.ctx.skills:
+            self.assertTrue(Path(skill["path"]).is_file(), f"missing SKILL.md for {skill['name']}")
 
     def test_malformed_input_returns_json_error(self):
         init_handler = next(t["handler"] for t in self.ctx.tools if t["name"] == "b2s_init_project")

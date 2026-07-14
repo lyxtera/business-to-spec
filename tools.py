@@ -33,11 +33,19 @@ from .analyzers.review_mining import mine_reviews as run_mine_reviews, save_revi
 from .analyzers.field_checklist import build_field_checklist, field_checklist_categories
 from .analyzers.sector import detect_sector
 from .analyzers.service_blueprint import build_service_blueprint as run_build_service_blueprint
+from .analyzers.fdd_grade import (
+    assemble_fdd_grade_spec as run_assemble_fdd_grade_spec,
+    gap_check_fdd_grade as run_gap_check_fdd_grade,
+    generate_opening_playbook as run_generate_opening_playbook,
+)
 from .analyzers.spec_writer import generate_spec as run_generate_spec
+from .analyzers.spec_writer import generate_fdd_grade_spec as run_generate_fdd_grade_spec
 from .analyzers.unit_economics import estimate_unit_economics as run_estimate_unit_economics
+from .analyzers.unit_economics import estimate_unit_economics_fdd as run_estimate_unit_economics_fdd
+from .analyzers.claim_validator import _build_fdd_guardrails as run_build_fdd_guardrails
 from .config import VALID_DEPTHS
 from .evidence import read_evidence
-from .models import ProjectStatus
+from .models import ProjectStatus, SOPItem, OperatingStackItem
 from .orchestrator import loop_steps, run_quick_loop
 from .refresh import refresh_project
 from .storage import (
@@ -534,6 +542,154 @@ def export_project(args: dict, **kwargs: Any) -> str:
         )
     except Exception as exc:
         logger.exception("export_project failed")
+        return _error(f"Unexpected error: {exc}")
+
+
+def generate_fdd_grade_spec(args: dict, **kwargs: Any) -> str:
+    try:
+        project_id = (args.get("project_id") or "").strip()
+        if not project_id:
+            return _error("project_id is required")
+        analysis = dict(args)
+        analysis["project_id"] = project_id
+        spec = run_assemble_fdd_grade_spec(analysis)
+        return _success(
+            project_id=project_id,
+            spec=spec.to_dict(),
+            coverage_pct=spec.coverage_pct,
+            evidence_summary=spec.evidence_summary,
+            unknowns=spec.unknowns,
+        )
+    except Exception as exc:
+        logger.exception("generate_fdd_grade_spec failed")
+        return _error(f"Unexpected error: {exc}")
+
+
+def build_fdd_models(args: dict, **kwargs: Any) -> str:
+    """Run the seven upgraded FDD-grade analyzers end-to-end and assemble a
+    populated FDDGradeSpec (startup costs, site criteria, operating stack,
+    SOPs, low/base/high scenarios) with evidence labels, coverage, and
+    non-infringement guardrails. Writes the structured JSON + 29-section
+    markdown sidecars."""
+    try:
+        project_id = (args.get("project_id") or "").strip()
+        if not project_id:
+            return _error("project_id is required")
+        err, project = _require_project(project_id)
+        if err:
+            return err
+        business_type = args.get("business_type") or project.business_type
+        target_location = args.get("target_location") or project.target_location
+        spec = run_generate_fdd_grade_spec(
+            project_id,
+            business_type=business_type,
+            target_location=target_location,
+            include_guardrails=bool(args.get("include_guardrails", True)),
+        )
+        return _success(
+            project_id=project_id,
+            spec=spec.to_dict(),
+            coverage_pct=spec.coverage_pct,
+            evidence_summary=spec.evidence_summary,
+            unknowns=spec.unknowns,
+            spec_path=str(outputs_dir(project_id) / "fdd_grade_spec.md"),
+            json_path=str(analysis_dir(project_id) / "fdd_grade_spec.json"),
+        )
+    except Exception as exc:
+        logger.exception("build_fdd_models failed")
+        return _error(f"Unexpected error: {exc}")
+
+
+def estimate_unit_economics_fdd(args: dict, **kwargs: Any) -> str:
+    """FDD-grade unit economics: startup-cost line items (low/base/high) plus
+    low/base/high unit-economics scenarios, each evidence-labeled."""
+    try:
+        project_id = (args.get("project_id") or "").strip()
+        if not project_id:
+            return _error("project_id is required")
+        err, project = _require_project(project_id)
+        if err:
+            return err
+        business_type = args.get("business_type") or project.business_type
+        result = run_estimate_unit_economics_fdd(
+            project_id,
+            business_type=business_type,
+            currency=args.get("currency") or "",
+        )
+        return _success(
+            project_id=project_id,
+            currency=result["currency"],
+            startup_costs=[c.to_dict() for c in result["startup_costs"]],
+            scenarios=[s.to_dict() for s in result["scenarios"]],
+            json_path=str(analysis_dir(project_id) / "unit_economics_fdd.json"),
+        )
+    except Exception as exc:
+        logger.exception("estimate_unit_economics_fdd failed")
+        return _error(f"Unexpected error: {exc}")
+
+
+def build_fdd_guardrails(args: dict, **kwargs: Any) -> str:
+    """FDD-grade non-infringement guardrails: structured trademark / copyright
+    / hidden-fact hazard register plus any dynamic verbatim-reuse flags."""
+    try:
+        project_id = (args.get("project_id") or "").strip()
+        if not project_id:
+            return _error("project_id is required")
+        result = run_build_fdd_guardrails(project_id)
+        return _success(
+            project_id=project_id,
+            reference_business=result["reference_business"],
+            trademark_flags=result["trademark_flags"],
+            copyright_flags=result["copyright_flags"],
+            hidden_fact_flags=result["hidden_fact_flags"],
+            json_path=str(analysis_dir(project_id) / "fdd_guardrails.json"),
+        )
+    except Exception as exc:
+        logger.exception("build_fdd_guardrails failed")
+        return _error(f"Unexpected error: {exc}")
+
+
+def gap_check_fdd_grade(args: dict, **kwargs: Any) -> str:
+    try:
+        spec = args.get("spec")
+        if spec is None:
+            return _error("spec is required (markdown string or FDDGradeSpec object)")
+        result = run_gap_check_fdd_grade(spec)
+        return _success(**result)
+    except Exception as exc:
+        logger.exception("gap_check_fdd_grade failed")
+        return _error(f"Unexpected error: {exc}")
+
+
+def generate_opening_playbook(args: dict, **kwargs: Any) -> str:
+    try:
+        project_id = (args.get("project_id") or "").strip()
+        if not project_id:
+            return _error("project_id is required")
+
+        sops = [SOPItem.from_dict(s) if isinstance(s, dict) else s
+                for s in (args.get("sops") or [])]
+        stack = [OperatingStackItem.from_dict(s) if isinstance(s, dict) else s
+                 for s in (args.get("operating_stack") or [])]
+
+        playbook = run_generate_opening_playbook(
+            sops=sops,
+            operating_stack=stack,
+            playbook_id=args.get("playbook_id") or f"fdd-playbook-{project_id}",
+            project_id=project_id,
+            reference_business=args.get("reference_business", "") or "",
+            business_type=args.get("business_type", "") or "",
+            generated_at=args.get("generated_at", "") or "",
+        )
+        return _success(
+            project_id=project_id,
+            playbook=playbook.to_dict(),
+            coverage_pct=playbook.coverage_pct,
+            evidence_summary=playbook.evidence_summary,
+            unknowns=playbook.unknowns,
+        )
+    except Exception as exc:
+        logger.exception("generate_opening_playbook failed")
         return _error(f"Unexpected error: {exc}")
 
 

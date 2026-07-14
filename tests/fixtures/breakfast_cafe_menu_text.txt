@@ -1,0 +1,35 @@
+BREAKFAST
+
+Avocado Toast 85000
+Smashed avocado, feta, poached eggs, sourdough
+
+Banana Pancakes 78000
+Coconut batter, palm sugar syrup, banana
+
+Eggs Benedict 95000
+Hollandaise, smoked ham, poached eggs, English muffin
+
+Acai Bowl 72000
+Frozen acai, granola, tropical fruit
+
+COFFEE
+
+Espresso 28000
+Double ristretto, fine crema
+
+Flat White 45000
+Double ristretto, steamed milk
+
+Cappuccino 42000
+Espresso, steamed milk, foam
+
+Cold Brew 48000
+12-hour steep, served over ice
+
+PASTRY
+
+Almond Croissant 38000
+Butter layers, almond cream
+
+Banana Bread 32000
+House-made, served warm

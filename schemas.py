@@ -34,8 +34,8 @@ B2S_INIT_PROJECT = {
                 },
                 "depth": {
                     "type": "string",
-                    "enum": ["quick", "standard", "deep"],
-                    "description": "Research depth for the project.",
+                    "enum": ["quick", "standard", "deep", "fdd_grade"],
+                    "description": "Research depth for the project. Use 'fdd_grade' for a 29-section + 10-appendix franchise-disclosure-grade spec.",
                 },
             },
             "required": ["reference_business", "business_type"],
@@ -358,6 +358,92 @@ B2S_VALIDATE_CLAIMS = {
     },
 }
 
+B2S_GENERATE_FDD_GRADE_SPEC = {
+    "type": "function",
+    "function": {
+        "name": "b2s_generate_fdd_grade_spec",
+        "description": (
+            "Assemble an FDD-grade reconstruction spec (FDDGradeSpec) from "
+            "analyzed input: startup_costs, site_criteria, operating_stack, "
+            "sops, and unit_economics_scenarios. Missing labels default to "
+            "UNKNOWN and missing sub-models become empty lists; nothing is "
+            "fabricated. Returns the structured spec with coverage_pct and an "
+            "evidence_summary by label."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "spec_id": {"type": "string"},
+                "reference_business": {"type": "string"},
+                "business_type": {"type": "string"},
+                "generated_at": {"type": "string"},
+                "startup_costs": {"type": "array", "items": {"type": "object"}},
+                "site_criteria": {"type": "array", "items": {"type": "object"}},
+                "operating_stack": {"type": "array", "items": {"type": "object"}},
+                "sops": {"type": "array", "items": {"type": "object"}},
+                "unit_economics_scenarios": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": ["project_id"],
+        },
+    },
+}
+
+B2S_GAP_CHECK_FDD_GRADE = {
+    "type": "function",
+    "function": {
+        "name": "b2s_gap_check_fdd_grade",
+        "description": (
+            "Check an FDD-grade spec for missing 29 sections / 10 appendices "
+            "and unlabeled claims. Accepts either a rendered markdown string or "
+            "a structured FDDGradeSpec (object). Returns passed plus lists of "
+            "missing sections, missing appendices, and unlabeled claims."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "spec": {
+                    "description": (
+                        "Either a markdown string of the full 29-section spec, "
+                        "or a structured FDDGradeSpec object (dict)."
+                    ),
+                    "oneOf": [
+                        {"type": "string"},
+                        {"type": "object"},
+                    ],
+                },
+            },
+            "required": ["spec"],
+        },
+    },
+}
+
+B2S_GENERATE_OPENING_PLAYBOOK = {
+    "type": "function",
+    "function": {
+        "name": "b2s_generate_opening_playbook",
+        "description": (
+            "Produce an opening runbook (OpeningPlaybook) sequenced from SOP "
+            "items and operating-stack items. Missing data surfaces as "
+            "UNKNOWN-labeled derived steps rather than invented procedures. "
+            "Each step carries its source item's evidence label."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "playbook_id": {"type": "string"},
+                "reference_business": {"type": "string"},
+                "business_type": {"type": "string"},
+                "generated_at": {"type": "string"},
+                "sops": {"type": "array", "items": {"type": "object"}},
+                "operating_stack": {"type": "array", "items": {"type": "object"}},
+            },
+            "required": ["project_id"],
+        },
+    },
+}
+
 B2S_EXPORT_PROJECT = {
     "type": "function",
     "function": {
@@ -371,6 +457,73 @@ B2S_EXPORT_PROJECT = {
                     "type": "array",
                     "items": {"type": "string"},
                 },
+            },
+            "required": ["project_id"],
+        },
+    },
+}
+
+B2S_BUILD_FDD_MODELS = {
+    "type": "function",
+    "function": {
+        "name": "b2s_build_fdd_models",
+        "description": (
+            "Run the seven FDD-grade analyzers (menu, unit economics, operating "
+            "stack, location/site criteria, service blueprint SOPs, claim "
+            "guardrails, and spec aggregation) and assemble a populated "
+            "FDDGradeSpec. Every sub-model carries an EvidenceLabel and the "
+            "startup costs / scenarios use low/base/high ranges. Writes the "
+            "structured JSON and a 29-section markdown spec."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "business_type": {"type": "string"},
+                "target_location": {"type": "string"},
+                "include_guardrails": {"type": "boolean"},
+            },
+            "required": ["project_id"],
+        },
+    },
+}
+
+B2S_ESTIMATE_UNIT_ECONOMICS_FDD = {
+    "type": "function",
+    "function": {
+        "name": "b2s_estimate_unit_economics_fdd",
+        "description": (
+            "FDD-grade unit economics: produce StartupCostLineItem rows with "
+            "low/base/high amounts and UnitEconomicsScenario rows (low/base/"
+            "high), each evidence-labeled. Returns the structured lists and "
+            "writes unit_economics_fdd.json."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
+                "business_type": {"type": "string"},
+                "currency": {"type": "string"},
+            },
+            "required": ["project_id"],
+        },
+    },
+}
+
+B2S_BUILD_FDD_GUARDRAILS = {
+    "type": "function",
+    "function": {
+        "name": "b2s_build_fdd_guardrails",
+        "description": (
+            "Build the FDD-grade non-infringement guardrail register: "
+            "trademark, copyright, and hidden-fact hazard flags, plus any "
+            "dynamic verbatim-reuse warnings. Returns the structured flags and "
+            "writes fdd_guardrails.json."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "project_id": {"type": "string"},
             },
             "required": ["project_id"],
         },

@@ -1,0 +1,37 @@
+[
+  {
+    "source": "Google Maps",
+    "rating": 5,
+    "date": "2026-06-01",
+    "text": "Best flat white in Canggu! Friendly staff and cozy ambience for remote work with wifi.",
+    "url": "https://maps.example/review/sunny-1"
+  },
+  {
+    "source": "Google Maps",
+    "rating": 3,
+    "date": "2026-06-10",
+    "text": "Great avocado toast but the queue was slow on Saturday brunch. Seating was full by 9am.",
+    "url": "https://maps.example/review/sunny-2"
+  },
+  {
+    "source": "TripAdvisor",
+    "rating": 4,
+    "date": "2026-06-15",
+    "text": "Tourist brunch spot with excellent banana pancakes. A bit expensive but worth it for the vibe.",
+    "url": "https://tripadvisor.example/review/sunny-3"
+  },
+  {
+    "source": "Google Maps",
+    "rating": 2,
+    "date": "2026-06-20",
+    "text": "Disappointing wait time during morning rush. Coffee was cold by the time it arrived at our table.",
+    "url": "https://maps.example/review/sunny-4"
+  },
+  {
+    "source": "TripAdvisor",
+    "rating": 5,
+    "date": "2026-06-22",
+    "text": "Lovely spot for remote work, strong wifi and good acai bowls. Opens early which is perfect before surf.",
+    "url": "https://tripadvisor.example/review/sunny-5"
+  }
+]

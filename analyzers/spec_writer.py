@@ -17,9 +17,38 @@ from pathlib import Path
 from typing import Any
 
 from ..config import get_plugin_root
-from ..evidence import calculate_coverage_score, read_evidence, summarize_evidence
-from ..models import Confidence, EvidenceItem
-from ..storage import analysis_dir, load_project, normalized_dir, outputs_dir, read_json, read_text, write_text
+from ..evidence import (
+    calculate_coverage_score,
+    read_evidence,
+    summarize_evidence,
+)
+from ..models import (
+    ASSUMPTION,
+    Confidence,
+    EvidenceItem,
+    FDDGradeSpec,
+    INFERRED_STRONG,
+    INFERRED_WEAK,
+    LOCAL_REQUIRED,
+    OBSERVED,
+    OperatingStackItem,
+    SiteCriteria,
+    SOPItem,
+    StartupCostLineItem,
+    UNKNOWN,
+    UnitEconomicsScenario,
+    utc_now_iso,
+)
+from ..storage import (
+    analysis_dir,
+    load_project,
+    normalized_dir,
+    outputs_dir,
+    read_json,
+    read_text,
+    write_json,
+    write_text,
+)
 from .field_checklist import build_field_checklist
 from .sector import detect_sector
 
@@ -440,3 +469,200 @@ def generate_spec(
         "sector": sector,
         "coverage": coverage,
     }
+
+
+# ---------------------------------------------------------------------------
+# FDD-grade spec aggregation
+# ---------------------------------------------------------------------------
+
+
+def _coverage_and_summary(
+    project_id: str,
+    startup_costs: list[StartupCostLineItem],
+    site_criteria: list[SiteCriteria],
+    operating_stack: list[OperatingStackItem],
+    sops: list[SOPItem],
+    scenarios: list[UnitEconomicsScenario],
+) -> tuple[float, dict[str, int], list[str]]:
+    """Compute FDD-grade coverage and evidence summary across all sub-models.
+
+    ``coverage_pct`` = share of fields whose EvidenceLabel is OBSERVED or
+    INFERRED (i.e. not ASSUMPTION/LOCAL_REQUIRED/UNKNOWN). ``evidence_summary``
+    is a count of items by EvidenceLabel. ``unknowns`` lists the LOCAL_REQUIRED
+    and UNKNOWN items so downstream rendering can surface them.
+    """
+    labeled: list[str] = []
+    for item in startup_costs:
+        labeled.append(item.evidence_label)
+    for item in site_criteria:
+        labeled.append(item.evidence_label)
+    for item in operating_stack:
+        labeled.append(item.evidence_label)
+    for item in sops:
+        labeled.append(item.evidence_label)
+    for item in scenarios:
+        labeled.append(item.evidence_label)
+    summary = {
+        OBSERVED.value: 0,
+        INFERRED_STRONG.value: 0,
+        INFERRED_WEAK.value: 0,
+        ASSUMPTION.value: 0,
+        LOCAL_REQUIRED.value: 0,
+        UNKNOWN.value: 0,
+    }
+    for lab in labeled:
+        summary[lab] = summary.get(lab, 0) + 1
+
+    known = summary[OBSERVED.value] + summary[INFERRED_STRONG.value] + summary[INFERRED_WEAK.value]
+    total = len(labeled) or 1
+    coverage_pct = round(100.0 * known / total, 1)
+
+    unknowns: list[str] = []
+    for c in startup_costs:
+        if c.evidence_label in (LOCAL_REQUIRED.value, UNKNOWN.value):
+            unknowns.append(f"Startup item '{c.description}' needs local quote/verification")
+    for s in site_criteria:
+        if s.evidence_label in (LOCAL_REQUIRED.value, UNKNOWN.value):
+            unknowns.append(f"Site criterion '{s.name}' requires local validation")
+    for o in operating_stack:
+        if o.evidence_label in (LOCAL_REQUIRED.value, UNKNOWN.value):
+            unknowns.append(f"Operating system '{o.name}' pricing needs local quote")
+    return coverage_pct, summary, unknowns
+
+
+def generate_fdd_grade_spec(
+    project_id: str,
+    *,
+    business_type: str = "breakfast-cafe",
+    target_location: str = "",
+    include_guardrails: bool = True,
+) -> FDDGradeSpec:
+    """Aggregate every FDD-grade analyzer into a single FDDGradeSpec.
+
+    Drives the seven upgraded analyzers (menu_engineering, unit_economics,
+    operating_stack, location_model, service_blueprint, claim_validator, and
+    the spec aggregation itself), collects their labeled sub-models, computes
+    coverage/evidence summary, and persists both the structured FDDGradeSpec
+    JSON and a 29-section markdown spec.
+    """
+    from .claim_validator import _build_fdd_guardrails
+    from .location_model import build_location_model_fdd
+    from .menu_engineering import to_fdd_menu_model
+    from .operating_stack import build_operating_stack_fdd
+    from .service_blueprint import build_service_blueprint_sops
+    from .unit_economics import estimate_unit_economics_fdd
+
+    project = load_project(project_id)
+    sector = detect_sector(business_type)
+
+    menu_model = to_fdd_menu_model(project_id)
+    econ_fdd = estimate_unit_economics_fdd(project_id, business_type=business_type)
+    startup_costs = econ_fdd["startup_costs"]
+    scenarios = econ_fdd["scenarios"]
+    operating_stack = build_operating_stack_fdd(project_id, business_type=business_type)
+    site_criteria = build_location_model_fdd(
+        project_id, target_location=target_location or project.target_location, business_type=business_type
+    )
+    sops = build_service_blueprint_sops(project_id, business_type=business_type)
+    guardrails = _build_fdd_guardrails(project_id) if include_guardrails else {}
+
+    coverage_pct, evidence_summary, unknowns = _coverage_and_summary(
+        project_id, startup_costs, site_criteria, operating_stack, sops, scenarios
+    )
+    unknowns = list(unknowns) + list(menu_model.unknowns)
+
+    spec = FDDGradeSpec(
+        spec_id=f"fdd_{project_id}",
+        project_id=project_id,
+        reference_business=project.reference_business,
+        business_type=business_type,
+        generated_at=utc_now_iso(),
+        startup_costs=startup_costs,
+        site_criteria=site_criteria,
+        operating_stack=operating_stack,
+        sops=sops,
+        unit_economics_scenarios=scenarios,
+        coverage_pct=coverage_pct,
+        unknowns=unknowns,
+        evidence_summary=evidence_summary,
+    )
+
+    write_json(analysis_dir(project_id) / "fdd_grade_spec.json", spec.to_dict())
+    _render_fdd_markdown(project_id, project, sector, spec, menu_model, guardrails, target_location)
+    return spec
+
+
+def _render_fdd_markdown(
+    project_id: str,
+    project: Any,
+    sector: str,
+    spec: FDDGradeSpec,
+    menu_model: Any,
+    guardrails: dict[str, Any],
+    target_location: str,
+) -> None:
+    """Render the 29-section FDD-grade spec markdown from the template."""
+    template_path = get_plugin_root() / "templates" / "fdd_grade_spec_template.md"
+    template_text = read_text(template_path)
+    coverage = calculate_coverage_score(project_id)
+    target = target_location or project.target_location or "TBD"
+
+    rendered = template_text.rstrip() + "\n"
+    rendered = rendered.replace("{{business_name_or_concept}}", f"{project.reference_business} (recreated concept)")
+    rendered = rendered.replace("{{reference_business}}", project.reference_business)
+    rendered = rendered.replace("{{target_market}}", target)
+    rendered = rendered.replace("{{coverage_pct}}", str(coverage["score_pct"]))
+    rendered = rendered.replace("{{coverage_label}}", coverage["label"])
+
+    body: list[str] = []
+    body.append("### FDD site criteria")
+    for c in spec.site_criteria:
+        rng = f" ({c.min_value}-{c.max_value} {c.unit})" if c.unit else ""
+        body.append(f"- {c.name}: {c.requirement}{rng} [weight {c.weight}, {c.evidence_label}]")
+    body.append("### FDD equipment & build-out (from startup cost model)")
+    for c in spec.startup_costs:
+        if c.category in ("kitchen_equipment", "front_of_house", "build_out"):
+            body.append(f"- {c.description}: {c.low_amount:,.0f}-{c.high_amount:,.0f} "
+                        f"{c.currency} [{c.evidence_label}]")
+    body.append("### FDD operating tech stack")
+    for o in spec.operating_stack:
+        body.append(f"- {o.name} (one-time {o.one_time_cost_range}, monthly {o.monthly_cost_range}) "
+                    f"[{o.evidence_label}]")
+    body.append("### FDD SOP bundle")
+    for s in spec.sops:
+        body.append(f"- {s.title}: {len(s.steps)} steps, {s.frequency}, owner {s.owner_role} "
+                    f"[{s.evidence_label}]")
+    body.append("### FDD startup cost model (LOW/BASE/HIGH)")
+    for c in spec.startup_costs:
+        base = round((c.low_amount + c.high_amount) / 2)
+        body.append(f"- {c.description}: {c.low_amount:,.0f} / {base:,.0f} / {c.high_amount:,.0f} "
+                    f"{c.currency} [{c.evidence_label}]")
+    total_low = sum(c.low_amount for c in spec.startup_costs)
+    total_high = sum(c.high_amount for c in spec.startup_costs)
+    cur = spec.startup_costs[0].currency if spec.startup_costs else ""
+    body.append(f"- **Total**: {total_low:,.0f} / {round((total_low + total_high) / 2):,.0f} / "
+                f"{total_high:,.0f} {cur}")
+    body.append("### FDD unit-economics scenarios")
+    for s in spec.unit_economics_scenarios:
+        body.append(f"- {s.scenario_type}: revenue {s.monthly_revenue_range}, "
+                    f"fixed {s.monthly_fixed_cost_range}, break-even {s.break_even_units} "
+                    f"[{s.evidence_label}]")
+    body.append("### FDD legal & permit flags (LOCAL_REQUIRED)")
+    for flag in (guardrails.get("hidden_fact_flags", []) if guardrails else []):
+        body.append(f"- {flag['hazard']} - {flag['guidance']}")
+    body.append("### FDD unknowns register")
+    for u in spec.unknowns:
+        body.append(f"- {u}")
+    if guardrails:
+        body.append("### FDD non-infringement guardrails")
+        for g in guardrails.get("guardrails", []):
+            body.append(f"- {g}")
+        body.append(f"- Trademark flags: {len(guardrails.get('trademark_flags', []))}")
+        body.append(f"- Copyright flags: {len(guardrails.get('copyright_flags', []))}")
+        body.append(f"- Hidden-fact flags: {len(guardrails.get('hidden_fact_flags', []))}")
+    body.append("### FDD evidence summary")
+    body.append(f"- Coverage: {spec.coverage_pct}% of fields OBSERVED/INFERRED")
+    body.append(f"- By label: {spec.evidence_summary}")
+
+    rendered += "\n" + "\n".join(body) + "\n"
+    write_text(outputs_dir(project_id) / "fdd_grade_spec.md", rendered)

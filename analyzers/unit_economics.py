@@ -14,8 +14,17 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..models import Confidence, UnitEconomicsModel
-from ..storage import analysis_dir, write_json, write_text
+from ..models import (
+    ASSUMPTION,
+    Confidence,
+    INFERRED_STRONG,
+    LOCAL_REQUIRED,
+    OBSERVED,
+    StartupCostLineItem,
+    UnitEconomicsModel,
+    UnitEconomicsScenario,
+)
+from ..storage import analysis_dir, normalized_dir, read_json, write_json, write_text
 from .menu_engineering import load_menu_items
 from .sector import detect_sector, sector_cost_defaults
 
@@ -314,3 +323,293 @@ def estimate_unit_economics(
         md.append(f"- {unknown} [{Confidence.UNKNOWN.value}]")
     write_text(analysis_dir(project_id) / "unit_economics.md", "\n".join(md))
     return model
+
+
+# ---------------------------------------------------------------------------
+# FDD-grade output: startup costs (low/base/high) + unit-economics scenarios
+# ---------------------------------------------------------------------------
+
+
+# Per-sector startup-cost line-item templates (LOW / BASE / HIGH amounts in the
+# sector's native currency; BASE is the expected figure, LOW/HIGH bound variance).
+# Amounts are ASSUMPTION unless an observed figure is supplied via overrides.
+_STARTUP_COST_TEMPLATES: dict[str, list[dict[str, Any]]] = {
+    "cafe": [
+        {"item_id": "lease_deposit", "category": "lease_deposit", "description": "Security deposit + advance rent",
+         "low": 30000000, "high": 90000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "design_fees", "category": "design_professional", "description": "Architecture, interior design, branding",
+         "low": 15000000, "high": 60000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "permits", "category": "permits_licenses", "description": "F&B hygiene, business reg, signage, music license",
+         "low": 5000000, "high": 20000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+        {"item_id": "build_out", "category": "build_out", "description": "Civil, plumbing, electrical, HVAC, fit-out",
+         "low": 150000000, "high": 500000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+        {"item_id": "kitchen_equipment", "category": "kitchen_equipment", "description": "Espresso machine, grinders, fridge, hot line",
+         "low": 80000000, "high": 300000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "foh_equipment", "category": "front_of_house", "description": "Counters, seating, POS hardware, signage",
+         "low": 40000000, "high": 150000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "opening_inventory", "category": "opening_inventory", "description": "Food, beverage, packaging, cleaning",
+         "low": 15000000, "high": 50000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "tech_systems", "category": "technology_systems", "description": "POS software, accounting, inventory, loyalty, CCTV",
+         "low": 5000000, "high": 25000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "marketing_launch", "category": "marketing_launch", "description": "Soft launch, launch campaign, photography",
+         "low": 10000000, "high": 40000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "training", "category": "training", "description": "Internal labor during training, external trainers",
+         "low": 8000000, "high": 30000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "working_capital", "category": "working_capital", "description": "1-3 months runway for payroll + rent",
+         "low": 50000000, "high": 150000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "contingency", "category": "contingency", "description": "5-10% contingency buffer (size locally)",
+         "low": 20000000, "high": 80000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+    ],
+    "restaurant": [
+        {"item_id": "lease_deposit", "category": "lease_deposit", "description": "Security deposit + advance rent",
+         "low": 40000000, "high": 120000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "design_fees", "category": "design_professional", "description": "Architecture, interior design, branding",
+         "low": 25000000, "high": 90000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "permits", "category": "permits_licenses", "description": "F&B hygiene, business reg, signage, liquor license",
+         "low": 8000000, "high": 40000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+        {"item_id": "build_out", "category": "build_out", "description": "Civil, plumbing, electrical, HVAC, fit-out",
+         "low": 250000000, "high": 800000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+        {"item_id": "kitchen_equipment", "category": "kitchen_equipment", "description": "Range, oven, walk-in, prep, dish pit",
+         "low": 150000000, "high": 500000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "foh_equipment", "category": "front_of_house", "description": "Dining room, POS, bar, signage",
+         "low": 60000000, "high": 200000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "opening_inventory", "category": "opening_inventory", "description": "Food, beverage, packaging, cleaning",
+         "low": 25000000, "high": 80000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "tech_systems", "category": "technology_systems", "description": "POS, KDS, accounting, inventory, CCTV",
+         "low": 10000000, "high": 40000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "marketing_launch", "category": "marketing_launch", "description": "Soft launch, launch campaign, photography",
+         "low": 20000000, "high": 70000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "training", "category": "training", "description": "Internal labor during training, external trainers",
+         "low": 15000000, "high": 50000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "working_capital", "category": "working_capital", "description": "1-3 months runway for payroll + rent",
+         "low": 80000000, "high": 250000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "contingency", "category": "contingency", "description": "5-10% contingency buffer (size locally)",
+         "low": 35000000, "high": 120000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+    ],
+    "retail": [
+        {"item_id": "lease_deposit", "category": "lease_deposit", "description": "Security deposit + advance rent",
+         "low": 20000000, "high": 80000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "design_fees", "category": "design_professional", "description": "Interior design, branding, fixtures design",
+         "low": 10000000, "high": 50000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "permits", "category": "permits_licenses", "description": "Business reg, signage, music license",
+         "low": 3000000, "high": 15000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+        {"item_id": "build_out", "category": "build_out", "description": "Civil, electrical, flooring, fixtures install",
+         "low": 80000000, "high": 350000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+        {"item_id": "store_equipment", "category": "front_of_house", "description": "Display fixtures, POS, security tags, packing",
+         "low": 30000000, "high": 120000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "opening_inventory", "category": "opening_inventory", "description": "Initial stock across categories",
+         "low": 50000000, "high": 200000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "tech_systems", "category": "technology_systems", "description": "POS, e-commerce, inventory, CCTV",
+         "low": 5000000, "high": 25000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "marketing_launch", "category": "marketing_launch", "description": "Soft launch, launch campaign, photography",
+         "low": 10000000, "high": 50000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "training", "category": "training", "description": "Internal labor during training",
+         "low": 5000000, "high": 20000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "working_capital", "category": "working_capital", "description": "1-3 months runway for payroll + rent",
+         "low": 30000000, "high": 120000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "contingency", "category": "contingency", "description": "5-10% contingency buffer (size locally)",
+         "low": 20000000, "high": 70000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+    ],
+    "local_service": [
+        {"item_id": "lease_deposit", "category": "lease_deposit", "description": "Small office/depot deposit + advance",
+         "low": 10000000, "high": 40000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "design_fees", "category": "design_professional", "description": "Branding, website, booking page",
+         "low": 5000000, "high": 25000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "permits", "category": "permits_licenses", "description": "Business reg, trade license, insurance",
+         "low": 3000000, "high": 15000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+        {"item_id": "build_out", "category": "build_out", "description": "Light office/depot fit-out, vehicle livery",
+         "low": 20000000, "high": 100000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+        {"item_id": "equipment", "category": "kitchen_equipment", "description": "Tools, vehicle/equipment, mobile setup",
+         "low": 40000000, "high": 200000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "tech_systems", "category": "technology_systems", "description": "Booking, dispatch, accounting, CRM",
+         "low": 5000000, "high": 20000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "marketing_launch", "category": "marketing_launch", "description": "Launch campaign, local SEO, photography",
+         "low": 8000000, "high": 35000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "training", "category": "training", "description": "Internal training, certifications",
+         "low": 5000000, "high": 20000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "working_capital", "category": "working_capital", "description": "1-3 months runway for payroll + fuel",
+         "low": 20000000, "high": 80000000, "recurring": False, "label": ASSUMPTION.value},
+        {"item_id": "contingency", "category": "contingency", "description": "5-10% contingency buffer (size locally)",
+         "low": 10000000, "high": 40000000, "recurring": False, "label": LOCAL_REQUIRED.value},
+    ],
+}
+
+
+# Multipliers applied to build LOW / BASE / HIGH for the three unit-economics
+# scenarios. BASE is the central estimate; LOW/HIGH widen volume assumptions.
+_SCENARIO_VOLUME_FACTORS = {
+    "low": {"volume": 0.75, "ticket": 0.90},
+    "base": {"volume": 1.0, "ticket": 1.0},
+    "high": {"volume": 1.30, "ticket": 1.08},
+}
+
+
+def _build_startup_costs(
+    sector: str, currency: str, overrides: dict[str, Any]
+) -> list[StartupCostLineItem]:
+    """Emit FDD-grade StartupCostLineItem rows with LOW/BASE/HIGH amounts.
+
+    Each template provides LOW and HIGH; BASE is the midpoint. Observed
+    overrides (numeric) replace the BASE figure and widen the range by +/-15%.
+    """
+    template = _STARTUP_COST_TEMPLATES.get(sector, _STARTUP_COST_TEMPLATES["cafe"])
+    items: list[StartupCostLineItem] = []
+    for row in template:
+        item_id = row["item_id"]
+        low = float(row["low"])
+        high = float(row["high"])
+        base = round((low + high) / 2, 2)
+        label = row["label"]
+        observed = overrides.get(f"startup_{item_id}")
+        if observed is not None:
+            base = float(observed)
+            low = round(base * 0.85, 2)
+            high = round(base * 1.15, 2)
+            label = OBSERVED.value
+        items.append(
+            StartupCostLineItem(
+                item_id=item_id,
+                category=row["category"],
+                description=row["description"],
+                low_amount=low,
+                high_amount=high,
+                currency=currency,
+                recurring=bool(row.get("recurring", False)),
+                evidence_label=label,
+                notes=f"BASE estimate {base:,.0f} {currency}; vary with location and build spec",
+            )
+        )
+    return items
+
+
+def _build_scenarios(
+    sector: str,
+    model: UnitEconomicsModel,
+    currency: str,
+) -> list[UnitEconomicsScenario]:
+    """Emit FDD-grade UnitEconomicsScenario rows: low / base / high.
+
+    Revenue scales with volume x ticket factors; cost % ranges are reused
+    from the standard model; break-even units come from the model's
+    break-even field. Local-service reinterprets break-even as jobs/week.
+    """
+    mid_ticket = sum(model.average_ticket_range) / 2
+    if sector == "local_service":
+        mid_volume = sum(model.jobs_per_week_range) / 2 * (30 / 7)
+        be_units = sum(model.break_even_daily_sales_range) / 2  # repurposed: jobs/week
+    else:
+        mid_volume = sum(model.daily_orders_range) / 2 * 30  # monthly covers/orders
+        be_units = sum(model.break_even_daily_sales_range) / 2  # repurposed: daily sales
+
+    scenarios: list[UnitEconomicsScenario] = []
+    for scenario_type, factors in _SCENARIO_VOLUME_FACTORS.items():
+        ticket = mid_ticket * factors["ticket"]
+        volume = mid_volume * factors["volume"]
+        monthly_revenue = ticket * volume
+        # Fixed cost proxy: treat rent_pct + a labor/labor-ish floor as fixed-ish.
+        rent_pct = sum(model.rent_pct_range) / 2
+        # Use the model's own monthly fixed estimate (rent + other fixed) when
+        # available via square-foot/sales density; otherwise derive from ranges.
+        monthly_fixed = max(
+            monthly_revenue * (rent_pct + 0.10),
+            1.0,
+        )
+        var_pct_low = sum(model.food_cost_pct_range) / 2 if sector != "retail" else 0.0
+        var_pct_high = 1.0 - sum(model.gross_margin_range) / 2
+        scenarios.append(
+            UnitEconomicsScenario(
+                scenario_id=f"ue_{scenario_type}",
+                scenario_type=scenario_type,
+                currency=currency,
+                monthly_revenue_range=[round(monthly_revenue * 0.92, 2), round(monthly_revenue * 1.08, 2)],
+                monthly_fixed_cost_range=[round(monthly_fixed * 0.9, 2), round(monthly_fixed * 1.1, 2)],
+                monthly_variable_cost_pct_range=[round(var_pct_low, 3), round(var_pct_high, 3)],
+                assumed_daily_customers_range=[
+                    round(mid_volume / 30 * factors["volume"], 1),
+                    round(mid_volume / 30 * factors["volume"], 1),
+                ],
+                assumed_average_ticket_range=[round(model.average_ticket_range[0] * factors["ticket"], 2),
+                                              round(model.average_ticket_range[1] * factors["ticket"], 2)],
+                break_even_units=round(be_units, 2),
+                evidence_label=INFERRED_STRONG.value,
+                assumptions=[
+                    f"Volume factor {factors['volume']}, ticket factor {factors['ticket']} "
+                    f"vs base estimate [{ASSUMPTION.value}]",
+                    "COGS/labor % from sector benchmark ranges, not the reference's actuals "
+                    f"[{ASSUMPTION.value}]",
+                ],
+            )
+        )
+    return scenarios
+
+
+def estimate_unit_economics_fdd(
+    project_id: str,
+    *,
+    business_type: str = "breakfast-cafe",
+    currency: str = "",
+    overrides: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """FDD-grade extension of estimate_unit_economics.
+
+    Returns a dict with ``startup_costs`` (list[StartupCostLineItem]) and
+    ``scenarios`` (list[UnitEconomicsScenario]), each carrying EvidenceLabels
+    and low/base/high figures, and persists both JSON + markdown sidecars.
+    """
+    sector = detect_sector(business_type)
+    sector_defaults = sector_cost_defaults(sector)
+    menu_data = load_menu_items(project_id)
+    prices = [i.price for i in menu_data.get("items", []) if i.price > 0]
+    overrides = overrides or {}
+    resolved_currency = _resolve_currency(currency, sector_defaults, menu_data)
+
+    # Reuse the standard builder to get a central UnitEconomicsModel.
+    builder = {
+        "retail": _build_basket_based_model,
+        "local_service": _build_job_based_model,
+    }.get(sector, _build_seat_based_model)
+    model = builder(
+        project_id, business_type, sector, sector_defaults, menu_data, prices, resolved_currency, overrides
+    )
+
+    startup_costs = _build_startup_costs(sector, resolved_currency, overrides)
+    scenarios = _build_scenarios(sector, model, resolved_currency)
+
+    payload = {
+        "currency": resolved_currency,
+        "startup_costs": [c.to_dict() for c in startup_costs],
+        "scenarios": [s.to_dict() for s in scenarios],
+    }
+    write_json(analysis_dir(project_id) / "unit_economics_fdd.json", payload)
+
+    md = ["# FDD-Grade Unit Economics", "", f"Sector: {sector}", f"Currency: {resolved_currency}", ""]
+    md.append("## Startup cost model (LOW / BASE / HIGH)")
+    md.append("| Line item | Category | LOW | BASE | HIGH | Label |")
+    md.append("| --- | --- | --- | --- | --- | --- |")
+    for c in startup_costs:
+        base = round((c.low_amount + c.high_amount) / 2)
+        md.append(
+            f"| {c.description} | {c.category} | {c.low_amount:,.0f} | {base:,.0f} | "
+            f"{c.high_amount:,.0f} | {c.evidence_label} |"
+        )
+    total_low = sum(c.low_amount for c in startup_costs)
+    total_high = sum(c.high_amount for c in startup_costs)
+    md.append(f"| **Total** | | {total_low:,.0f} | {round((total_low + total_high) / 2):,.0f} | "
+              f"{total_high:,.0f} | |")
+    md.append("")
+    md.append("## Unit-economics scenarios")
+    for s in scenarios:
+        md.append(f"### {s.scenario_type.upper()} ({s.evidence_label})")
+        md.append(f"- Monthly revenue range: {s.monthly_revenue_range}")
+        md.append(f"- Monthly fixed cost range: {s.monthly_fixed_cost_range}")
+        md.append(f"- Variable cost % range: {s.monthly_variable_cost_pct_range}")
+        md.append(f"- Avg ticket range: {s.assumed_average_ticket_range}")
+        md.append(f"- Break-even units: {s.break_even_units}")
+    write_text(analysis_dir(project_id) / "unit_economics_fdd.md", "\n".join(md))
+
+    return {
+        "currency": resolved_currency,
+        "startup_costs": startup_costs,
+        "scenarios": scenarios,
+        "model": model,
+    }

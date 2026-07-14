@@ -1,0 +1,21 @@
+{
+  "name": "Sunny Lane Breakfast Cafe",
+  "business_type": "breakfast-cafe",
+  "reference_location": "Canggu, Bali",
+  "target_location": "Ubud, Bali",
+  "service_modes": ["dine_in", "takeaway", "online_ordering"],
+  "customer_occasions": [
+    "weekday breakfast",
+    "weekend brunch",
+    "remote work coffee",
+    "tourist grab-and-go"
+  ],
+  "sector": "cafe",
+  "opening_hours": "07:00-16:00",
+  "opening_hours_confidence": "observed",
+  "known_unknowns": [
+    "Exact lease terms and landlord for reference site",
+    "Actual staff wage rates at the reference cafe",
+    "True food cost % per reference menu item"
+  ]
+}

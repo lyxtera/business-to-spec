@@ -4,12 +4,21 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
 from ..config import get_plugin_root
-from ..models import Confidence, MenuItem
-from ..storage import normalized_dir, write_json
+from ..models import (
+    ASSUMPTION,
+    Confidence,
+    INFERRED_STRONG,
+    INFERRED_WEAK,
+    MenuItem,
+    OBSERVED,
+    UNKNOWN,
+)
+from ..storage import normalized_dir, write_json, write_text
 
 CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
     "coffee": ("espresso", "latte", "cappuccino", "flat white", "americano", "macchiato", "mocha", "coffee", "cold brew"),
@@ -292,3 +301,131 @@ def load_menu_items(project_id: str) -> dict[str, Any]:
     except (KeyError, TypeError):
         return empty
     return data
+
+
+# ---------------------------------------------------------------------------
+# FDD-grade menu model
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class FDDMenuModel:
+    """FDD-grade menu-engineering model: every item/category carries an
+    EvidenceLabel and the whole model aggregates per-category price bands,
+    role mix, and an explicit unknowns list for downstream spec rendering."""
+
+    currency: str = "unknown"
+    items: list[dict[str, Any]] = field(default_factory=list)
+    category_price_bands: dict[str, list[float]] = field(default_factory=dict)
+    role_mix: dict[str, int] = field(default_factory=dict)
+    kasavana_counts: dict[str, int] = field(default_factory=dict)
+    evidence_label: str = UNKNOWN
+    unknowns: list[str] = field(default_factory=list)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> FDDMenuModel:
+        return cls(**{k: data[k] for k in cls.__dataclass_fields__ if k in data})
+
+
+def to_fdd_menu_model(project_id: str) -> FDDMenuModel:
+    """Promote normalized menu_items.json into an FDD-grade menu model.
+
+    Item-level evidence labels are inherited from the standard extraction
+    (STRONGLY_INFERRED for price-parsed items, WEAKLY_INFERRED otherwise);
+    for FDD-grade output those map onto the six-value EvidenceLabel set so
+    every item carries an explicit label downstream.
+    """
+    data = load_menu_items(project_id)
+    items = data.get("items", [])
+    priced = [i for i in items if i.price > 0]
+
+    fdd_items: list[dict[str, Any]] = []
+    for i in items:
+        # Map the legacy Confidence values onto the FDD-grade EvidenceLabel set.
+        legacy = i.confidence
+        if legacy == Confidence.OBSERVED.value:
+            label = OBSERVED.value
+        elif legacy == Confidence.STRONGLY_INFERRED.value:
+            label = INFERRED_STRONG.value
+        elif legacy == Confidence.WEAKLY_INFERRED.value:
+            label = INFERRED_WEAK.value
+        elif legacy == Confidence.UNKNOWN.value:
+            label = UNKNOWN.value
+        else:
+            label = ASSUMPTION.value
+        fdd_items.append(
+            {
+                "name": i.name,
+                "category": i.category,
+                "price": i.price,
+                "currency": i.currency,
+                "role": i.role,
+                "kasavana_quadrant": i.kasavana_quadrant,
+                "evidence_label": label,
+                "source_ids": list(i.source_ids),
+            }
+        )
+
+    category_price_bands: dict[str, list[float]] = {}
+    for category in sorted({i.category for i in priced}):
+        cat_prices = [i.price for i in priced if i.category == category]
+        if cat_prices:
+            category_price_bands[category] = [min(cat_prices), max(cat_prices)]
+    role_mix: dict[str, int] = {}
+    for i in items:
+        role_mix[i.role] = role_mix.get(i.role, 0) + 1
+    kasavana_counts = {
+        "star": 0,
+        "plowhorse": 0,
+        "puzzle": 0,
+        "dog": 0,
+        "unclassified": 0,
+    }
+    for i in priced:
+        q = i.kasavana_quadrant if i.kasavana_quadrant in kasavana_counts else "unclassified"
+        kasavana_counts[q] += 1
+
+    model = FDDMenuModel(
+        currency=next((i.currency for i in items if i.currency != "unknown"), "unknown"),
+        items=fdd_items,
+        category_price_bands=category_price_bands,
+        role_mix=role_mix,
+        kasavana_counts=kasavana_counts,
+        evidence_label=OBSERVED.value if priced else UNKNOWN.value,
+        unknowns=[
+            "Exact recipe formulations and portion specs are proprietary and not reproduced "
+            "[UNKNOWN]",
+            "True food cost % per item requires supplier quotes [LOCAL_REQUIRED]",
+            "Actual menu popularity by SKU requires review-mention signal (run b2s_mine_reviews) "
+            f"[{UNKNOWN.value}]",
+        ],
+    )
+
+    write_json(normalized_dir(project_id) / "menu_items_fdd.json", model.to_dict())
+    md = ["# FDD-Grade Menu Model", "", f"Currency: {model.currency}", ""]
+    md.append(f"Evidence label: {model.evidence_label}")
+    md.append("")
+    md.append("## Items")
+    if model.items:
+        md.append("| Name | Category | Price | Role | Kasavana | Evidence |")
+        md.append("| --- | --- | --- | --- | --- | --- |")
+        for it in model.items:
+            md.append(
+                f"| {it['name']} | {it['category']} | {it['price']} | {it['role']} | "
+                f"{it['kasavana_quadrant']} | {it['evidence_label']} |"
+            )
+    else:
+        md.append("_No menu items parsed. Run b2s_extract_menu first._")
+    md.append("")
+    md.append("## Category price bands")
+    for cat, band in model.category_price_bands.items():
+        md.append(f"- {cat}: {band}")
+    md.append("")
+    md.append("## Unknowns")
+    for u in model.unknowns:
+        md.append(f"- {u}")
+    write_text(normalized_dir(project_id) / "menu_items_fdd.md", "\n".join(md))
+    return model

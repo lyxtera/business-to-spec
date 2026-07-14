@@ -62,7 +62,19 @@ VALID_SOURCE_TYPES = frozenset(
     }
 )
 
-VALID_DEPTHS = frozenset({"quick", "standard", "deep"})
+VALID_DEPTHS = frozenset({"quick", "standard", "deep", "fdd_grade"})
+
+# Human-readable descriptor for each depth mode, with the spec character it
+# produces. Consumed by the CLI help text and the orchestrator loop steps.
+DEPTH_DESCRIPTIONS: dict[str, str] = {
+    "quick": "Fast, assumption-heavy spec from sector defaults; no evidence collection.",
+    "standard": "Evidence-grounded spec requiring real website/menu/maps/reviews first.",
+    "deep": "Standard plus assumption map, field-research checklist, and jobs/permits/supplier signals.",
+    "fdd_grade": (
+        "Franchise-disclosure-grade 29-section + 10-appendix operating spec with "
+        "FDD-grade models and an evidence label on every claim."
+    ),
+}
 
 
 def get_data_root() -> Path:
